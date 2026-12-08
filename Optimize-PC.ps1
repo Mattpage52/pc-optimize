@@ -23,7 +23,7 @@ try { Enable-ComputerRestore -Drive "$sys\"; Checkpoint-Computer -Description "B
 catch { Write-Warning "Restore point skipped: $($_.Exception.Message)" }
 
 Step "Startup apps (you pick, y = turn off at startup)"
-Write-Host "Say n to anything you know: antivirus, audio, mouse/keyboard, touchpad, OneDrive if you use it." -ForegroundColor Yellow
+Write-Host "Important ones (security, audio, touchpad, drivers, OneDrive) are kept on and not asked about." -ForegroundColor Yellow
 $approved = @{
   'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
   'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
@@ -37,7 +37,16 @@ foreach($f in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolde
   Get-ChildItem $f -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' | ForEach-Object {
     $root = if($f -like "$env:ProgramData*"){'HKLM'}else{'HKCU'}
     $items += [pscustomobject]@{Name=$_.Name; Cmd=$_.FullName; Approved="${root}:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"} } }
-if(-not $items){ "No startup apps found." }
+# Never offered: security, audio, input, display and drive drivers
+$keep = 'SecurityHealth|Windows ?Defender|MsMpEng|Malwarebytes|mbam|Norton|McAfee|Avast|AVG|Bitdefender|Kaspersky|ESET|egui|Sophos|Webroot|Avira|' +
+        'Realtek|RtkAud|RAVCpl|RtHDVCpl|Waves|MaxxAudio|Nahimic|Dolby|Conexant|SmartAudio|' +
+        'Synaptics|SynTP|ETDCtrl|ElanTech|AlpsAlpine|Precision ?Touch|' +
+        'igfx|Intel.*Graphics|IAStor|NVIDIA|NvBackend|nvtray|RadeonSoftware|AMD.*(Software|Crash)|' +
+        'Bluetooth|BTTray|Wacom|HotKey|OneDrive'
+$skipped = $items | Where-Object { ($_.Name + ' ' + $_.Cmd) -match $keep }
+$items = @($items | Where-Object { ($_.Name + ' ' + $_.Cmd) -notmatch $keep })
+if($skipped){ "Kept on without asking: " + (($skipped.Name) -join ', ') }
+if(-not $items){ "No other startup apps to ask about." }
 foreach($i in $items){
   Write-Host "`n$($i.Name)" -ForegroundColor White; Write-Host "  $($i.Cmd)" -ForegroundColor DarkGray
   if((Read-Host "  Turn off at startup? (y/N)") -match '^y'){
