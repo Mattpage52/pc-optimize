@@ -10,10 +10,13 @@ Open PowerShell on any Windows PC and paste:
 irm https://raw.githubusercontent.com/Mattpage52/pc-optimize/main/Optimize-PC.ps1 | iex
 ```
 
-It asks for admin rights, makes a restore point first, and logs everything to `Desktop\Optimize-PC-log.txt`. Restart when it finishes.
+It asks for admin rights, makes a restore point first, and logs everything to `Desktop\Optimize-PC-log.txt`. Stay at the PC for the first minute: it asks y or n for each startup app. Restart when it finishes.
 
 ## What it does
 
+- Asks y or n for each startup app and turns off the ones you pick (say n to antivirus, audio, mouse or keyboard software)
+- Finds your graphics card and installs the NVIDIA, AMD or Intel driver app (or opens the official download page)
+- GPU tuning: turns on windowed game optimizations and variable refresh rate, sets every game in Steam, Epic, Xbox and Riot folders to use the high-performance GPU, and prints the best NVIDIA or AMD control panel settings
 - Clears temp files, the Windows Update download cache and the Recycle Bin
 - Runs Disk Cleanup and cleans the old component store
 - Turns on Storage Sense
@@ -23,6 +26,6 @@ It asks for admin rights, makes a restore point first, and logs everything to `D
 - Turns on Game Mode and GPU scheduling, turns off background game recording
 - Sets visual effects for performance and turns off tips and background apps
 - Flushes the DNS cache
-- Reports startup apps, the biggest folders, RAM speed and drive health
+- Reports the biggest folders, RAM speed and drive health
 
-Still by hand: update the GPU driver, turn on XMP/EXPO in BIOS, and keep the PC dusted.
+Still by hand: turn on XMP/EXPO in BIOS, and keep the PC dusted.
