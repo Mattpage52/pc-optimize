@@ -75,11 +75,29 @@ foreach($l in ($libs | Select-Object -Unique)){ if(Test-Path $l){
     ForEach-Object { Set-ItemProperty $dx -Name $_.FullName -Value 'GpuPreference=2;' -Type String; $n++ } } }
 "Set $n game programs to always use the high-performance GPU."
 if($gpus -match 'NVIDIA'){
-  Write-Host "In NVIDIA Control Panel > Manage 3D settings > Global, set:" -ForegroundColor Yellow
-  " Power management mode: Prefer maximum performance"
-  " Low Latency Mode: On   |   Texture filtering - Quality: High performance"
-  " Shader Cache Size: 10 GB   |   Threaded optimization: On"
-  " Display > Set up G-SYNC: on, if the monitor supports it"
+  try {
+    $npi = Join-Path $env:TEMP 'npi'
+    New-Item $npi -ItemType Directory -Force | Out-Null
+    Invoke-WebRequest 'https://github.com/Orbmu2k/nvidiaProfileInspector/releases/latest/download/nvidiaProfileInspector.zip' -OutFile "$npi\npi.zip" -UseBasicParsing
+    Expand-Archive "$npi\npi.zip" -DestinationPath $npi -Force
+    $sets = @(
+      @(274197361, 1),   # Power management mode: Prefer maximum performance
+      @(8102046,   1),   # Low Latency Mode: On (1 pre-rendered frame)
+      @(13510289, 20),   # Texture filtering - Quality: High performance
+      @(549528094, 1)    # Threaded optimization: On
+    )
+    $xml = '<?xml version="1.0" encoding="utf-16"?><ArrayOfProfile><Profile><ProfileName>Base Profile</ProfileName><Executeables /><Settings>'
+    foreach($x in $sets){ $xml += "<ProfileSetting><SettingNameInfo> </SettingNameInfo><SettingID>$($x[0])</SettingID><SettingValue>$($x[1])</SettingValue><ValueType>Dword</ValueType></ProfileSetting>" }
+    $xml += '</Settings></Profile></ArrayOfProfile>'
+    [IO.File]::WriteAllText("$npi\optimize.nip", $xml, [Text.Encoding]::Unicode)
+    Start-Process "$npi\nvidiaProfileInspector.exe" -ArgumentList '-silentImport', "`"$npi\optimize.nip`"" -Wait
+    "NVIDIA set: max performance power, low latency on, high-performance texture filtering, threaded optimization on."
+    "To undo: NVIDIA Control Panel > Manage 3D settings > Restore."
+  } catch {
+    Write-Warning "Couldn't apply NVIDIA settings automatically: $($_.Exception.Message)"
+    Write-Host "Set by hand in NVIDIA Control Panel > Manage 3D settings: Power management = Prefer maximum performance, Low Latency = On, Texture filtering quality = High performance, Threaded optimization = On" -ForegroundColor Yellow
+  }
+  Write-Host "If the monitor supports it, turn on G-SYNC in NVIDIA Control Panel > Display." -ForegroundColor Yellow
 } elseif($gpus -match 'AMD|Radeon'){
   Write-Host "In AMD Software > Gaming > Graphics, pick the 'eSports' profile, then:" -ForegroundColor Yellow
   " Radeon Anti-Lag: On   |   Radeon Boost: On (optional)   |   FreeSync: On in Display"
