@@ -22,6 +22,69 @@ Step "Restore point"
 try { Enable-ComputerRestore -Drive "$sys\"; Checkpoint-Computer -Description "Before Optimize-PC" -RestorePointType MODIFY_SETTINGS; "Restore point made." }
 catch { Write-Warning "Restore point skipped: $($_.Exception.Message)" }
 
+Step "Startup apps (you pick, y = turn off at startup)"
+Write-Host "Say n to anything you know: antivirus, audio, mouse/keyboard, touchpad, OneDrive if you use it." -ForegroundColor Yellow
+$approved = @{
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+  'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+  'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32'
+}
+$off = [byte[]](3,0,0,0,0,0,0,0,0,0,0,0)
+$items = @()
+foreach($k in $approved.Keys){
+  if(Test-Path $k){ (Get-Item $k).Property | ForEach-Object { $items += [pscustomobject]@{Name=$_; Cmd=(Get-ItemProperty $k).$_; Approved=$approved[$k]} } } }
+foreach($f in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))){
+  Get-ChildItem $f -File -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' | ForEach-Object {
+    $root = if($f -like "$env:ProgramData*"){'HKLM'}else{'HKCU'}
+    $items += [pscustomobject]@{Name=$_.Name; Cmd=$_.FullName; Approved="${root}:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"} } }
+if(-not $items){ "No startup apps found." }
+foreach($i in $items){
+  Write-Host "`n$($i.Name)" -ForegroundColor White; Write-Host "  $($i.Cmd)" -ForegroundColor DarkGray
+  if((Read-Host "  Turn off at startup? (y/N)") -match '^y'){
+    New-Item $i.Approved -Force -ErrorAction SilentlyContinue | Out-Null
+    Set-ItemProperty $i.Approved -Name $i.Name -Value $off -Type Binary
+    "  Off. (Turn it back on in Task Manager > Startup apps.)" } }
+
+Step "Graphics driver"
+$gpus = (Get-CimInstance Win32_VideoController).Name -join ' | '
+"Found: $gpus"
+function Try-Winget($ids, $page){
+  if(Get-Command winget -ErrorAction SilentlyContinue){
+    foreach($id in $ids){
+      Write-Host "Installing $id ..."
+      winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements
+      if($LASTEXITCODE -eq 0){ "Installed $id. Open it and click Download/Install on the newest driver."; return } } }
+  Write-Host "Couldn't install it automatically. Opening the official download page." -ForegroundColor Yellow
+  Start-Process $page }
+if($gpus -match 'NVIDIA'){ Try-Winget @('Nvidia.NVIDIAApp','Nvidia.GeForceExperience') 'https://www.nvidia.com/en-us/software/nvidia-app/' }
+elseif($gpus -match 'AMD|Radeon'){ Try-Winget @('AMD.AMDSoftwareCloudEdition','AMD.AMDSoftware') 'https://www.amd.com/en/support/download/drivers.html' }
+elseif($gpus -match 'Intel'){ Try-Winget @('Intel.IntelDriverAndSupportAssistant') 'https://www.intel.com/content/www/us/en/support/detect.html' }
+else { "No NVIDIA, AMD or Intel graphics found; skipping." }
+
+Step "GPU tuning (Windows side)"
+$dx='HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+New-Item $dx -Force | Out-Null
+Set-ItemProperty $dx -Name DirectXUserGlobalSettings -Value 'SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;' -Type String
+"Windowed game optimizations and variable refresh rate on."
+$libs = @("${env:ProgramFiles(x86)}\Steam\steamapps\common", "$env:ProgramFiles\Epic Games", "C:\XboxGames", "$env:ProgramFiles\Riot Games")
+$libs += Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Root)SteamLibrary\steamapps\common" }
+$n=0
+foreach($l in ($libs | Select-Object -Unique)){ if(Test-Path $l){
+  Get-ChildItem $l -Recurse -Filter *.exe -Depth 3 -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notmatch 'unins|setup|crash|redist|vc_|dxsetup|launcher|helper|report|install' -and $_.Length -gt 1MB } |
+    ForEach-Object { Set-ItemProperty $dx -Name $_.FullName -Value 'GpuPreference=2;' -Type String; $n++ } } }
+"Set $n game programs to always use the high-performance GPU."
+if($gpus -match 'NVIDIA'){
+  Write-Host "In NVIDIA Control Panel > Manage 3D settings > Global, set:" -ForegroundColor Yellow
+  " Power management mode: Prefer maximum performance"
+  " Low Latency Mode: On   |   Texture filtering - Quality: High performance"
+  " Shader Cache Size: 10 GB   |   Threaded optimization: On"
+  " Display > Set up G-SYNC: on, if the monitor supports it"
+} elseif($gpus -match 'AMD|Radeon'){
+  Write-Host "In AMD Software > Gaming > Graphics, pick the 'eSports' profile, then:" -ForegroundColor Yellow
+  " Radeon Anti-Lag: On   |   Radeon Boost: On (optional)   |   FreeSync: On in Display"
+}
+
 Step "Temp files"
 $paths = @("$env:TEMP\*", "$env:windir\Temp\*", "$env:windir\Prefetch\*",
            "$env:LOCALAPPDATA\Microsoft\Windows\INetCache\*",
@@ -91,9 +154,6 @@ Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAcce
 Step "Network refresh"
 ipconfig /flushdns | Out-Null; "DNS cache flushed."
 
-Step "Report: startup apps (turn these off by hand in Task Manager > Startup)"
-Get-CimInstance Win32_StartupCommand | Select-Object Name, Location | Format-Table -AutoSize
-
 Step "Report: biggest folders in your user profile"
 Get-ChildItem $env:USERPROFILE -Directory -ErrorAction SilentlyContinue | ForEach-Object {
   $s = (Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
@@ -107,5 +167,5 @@ Get-PhysicalDisk | Select-Object FriendlyName, MediaType, HealthStatus, @{n='GB'
 
 $freed = ((Get-PSDrive $sys.TrimEnd(':')).Free - $freeBefore)/1GB
 Write-Host ("`nDone. Freed about {0:N1} GB on {1}. Restart to finish." -f $freed, $sys) -ForegroundColor Green
-Write-Host "Still by hand: update GPU driver, turn on XMP/EXPO, dust and thermal paste."
+Write-Host "Still by hand: turn on XMP/EXPO in BIOS, dust and thermal paste."
 Stop-Transcript | Out-Null
